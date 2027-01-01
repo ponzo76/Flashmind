@@ -386,6 +386,10 @@ select {
           <div class="sind sind-l" id="sindL">✕ Di nuovo</div>
           <div class="sind sind-r" id="sindR">✓ Bene</div>
         </div>
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+          <button class="backup-btn" style="flex:1" onclick="speakCard()">🔊 Ascolta</button>
+          <label style="font-size:13px"><input type="checkbox" id="autovoice" onchange="setAuto(this.checked)"> Leggi le domande</label>
+        </div>
         <div class="rrow" id="rrow">
           <button class="rbtn r0" onclick="rate(0)">✗ Non so<span class="rsub">Torna tra poco</span></button>
           <button class="rbtn r4" onclick="rate(4)">✓ So<span class="rsub">Ricordato</span></button>
@@ -525,21 +529,31 @@ const W=[0.40255,1.18385,3.173,15.69105,7.1949,0.5345,1.4604,0.0046,1.54575,0.11
 const clampD=d=>Math.min(10,Math.max(1,d));
 const D0=g=>W[4]-Math.exp(W[5]*(g-1))+1;
 const dayN=t=>{const d=new Date(t); return Math.round(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);};
+// riallineamento una tantum delle carte convertite con la vecchia stima (5+(2.5-EF)*4)
+function migrate(){
+  let n=0;
+  for(const c of S.cards){
+    if(c.s==null||c.v===2) continue;
+    if(c.easiness<2.5) c.d=clampD(c.d-((5+(2.5-c.easiness)*4)-(5.3+(2.5-c.easiness)*1.7)));
+    c.v=2; n++;
+  }
+  if(n) save();
+}
 function review(c,q) {
   const g=q<3?1:3, now=Date.now();
   // carta venuta dall'SM-2: stima iniziale dal suo passato
   if(c.s==null && (c.repetitions>0||c.lapses>0)){
     c.s=Math.max(c.interval,1);
-    c.d=clampD(5+(2.5-c.easiness)*4);
+    c.d=clampD(5.3+(2.5-c.easiness)*1.7); c.v=2;
     c.last=c.dueDate-c.interval*86400000;
   }
   (c.log??=[]).push({t:now, q, ivl:c.interval});
-  if(c.s==null){ c.s=W[g-1]; c.d=clampD(D0(g)); }
+  if(c.s==null){ c.s=W[g-1]; c.d=clampD(D0(g)); c.v=2; }
   else {
     const t=Math.max(0,dayN(now)-dayN(c.last??now)), S0=c.s, D=c.d;
     const R=Math.pow(1+19/81*t/S0,-0.5);
     if(t===0) c.s=S0*Math.exp(W[17]*(g-3+W[18]));
-    else if(g===1) c.s=Math.min(S0, W[11]*Math.pow(D,-W[12])*(Math.pow(S0+1,W[13])-1)*Math.exp(W[14]*(1-R)));
+    else if(g===1) c.s=Math.min(S0/Math.exp(W[17]*W[18]), W[11]*Math.pow(D,-W[12])*(Math.pow(S0+1,W[13])-1)*Math.exp(W[14]*(1-R)));
     else c.s=S0*(1+Math.exp(W[8])*(11-D)*Math.pow(S0,-W[9])*(Math.exp(W[10]*(1-R))-1));
     const d1=D-W[6]*(g-3)*(10-D)/9;
     c.d=clampD(W[7]*D0(4)+(1-W[7])*d1);
@@ -565,7 +579,7 @@ function showV(v) {
   document.querySelectorAll('.nitem').forEach(e=>e.classList.remove('active'));
   document.getElementById('view-'+v).classList.add('active');
   document.getElementById('n-'+v).classList.add('active');
-  CV=v;
+  CV=v; stopVoice();
   document.getElementById('content').scrollTop=0;
   if(v==='home') renderHome();
   if(v==='manage') renderManage();
@@ -631,10 +645,25 @@ function renderCard() {
   document.getElementById('shint').style.opacity='1';
   document.getElementById('sindL').style.opacity='0';
   document.getElementById('sindR').style.opacity='0';
+  stopVoice(); document.getElementById('autovoice').checked=autoOn(); if(autoOn()) speak(c.q);
 }
 
+// ── VOCE ──
+const synth=window.speechSynthesis;
+function stopVoice(){ synth?.cancel(); }
+function speak(text){
+  if(!synth){ toast('Voce non disponibile su questo dispositivo'); return; }
+  synth.cancel();
+  const u=new SpeechSynthesisUtterance(text); u.lang='it-IT'; u.rate=0.95;
+  const v=synth.getVoices().find(v=>v.lang.replace('_','-').startsWith('it')); if(v) u.voice=v;
+  synth.speak(u);
+}
+function speakCard(){ const c=queue[qi]; if(c) speak(flipped?c.a:c.q); }
+function autoOn(){ try{ return localStorage.getItem('fm3-test-voce')==='1'; }catch(e){ return false; } }
+function setAuto(on){ try{ localStorage.setItem('fm3-test-voce',on?'1':'0'); }catch(e){} if(on) speakCard(); else stopVoice(); }
+
 function flipCard() {
-  if(flipped) return; flipped=true;
+  if(flipped) return; flipped=true; stopVoice();
   noteBtn(queue[qi]); document.getElementById('notebtn').style.display='block'; document.getElementById('notebox').style.display='block';
   const cw=document.getElementById('cwrap');
   cw.style.transition='transform .45s cubic-bezier(.4,0,.2,1)';
@@ -646,7 +675,7 @@ function flipCard() {
 function rate(q) {
   const c=queue[qi]; const i=S.cards.findIndex(x=>x.id===c.id);
   if(i>=0){ S.cards[i]=review(S.cards[i],q); save(); if(q<3) queue.push(S.cards[i]); }
-  qi++; renderCard(); upHdr();
+  stopVoice(); qi++; renderCard(); upHdr();
 }
 
 // ── TOUCH / SWIPE ──
@@ -873,7 +902,7 @@ function openImportConfirm(data){
 }
 function applyImport(data){
   S = { decks: data.decks, cards: data.cards, activeDeck: data.decks[0]?.id || null, studyDeck: null, diary: data.diary || [] };
-  save(); renderHome(); upHdr();
+  migrate(); save(); renderHome(); upHdr();
   toast('Backup importato ✓ — ' + S.decks.length + ' mazzi');
 }
 function confirmImport(){
@@ -882,7 +911,7 @@ function confirmImport(){
 }
 
 // ── BOOT ──
-load(); seed(); upHdr(); renderHome();
+load(); migrate(); seed(); upHdr(); renderHome();
 </script>
 </body>
 </html>
