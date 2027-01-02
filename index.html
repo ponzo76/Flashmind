@@ -324,6 +324,8 @@ select {
   .card-area { height:320px; }
 }
 .sheet { max-height:88vh; overflow-y:auto; }
+.playbtn { width:56px; height:56px; border-radius:50%; border:1px solid currentColor; background:transparent; color:inherit; display:flex; align-items:center; justify-content:center; cursor:pointer; opacity:.75; transition:transform .15s, opacity .15s; -webkit-tap-highlight-color:transparent; }
+.playbtn:active { transform:scale(.92); opacity:1; }
 </style>
 </head>
 <body>
@@ -386,9 +388,8 @@ select {
           <div class="sind sind-l" id="sindL">✕ Di nuovo</div>
           <div class="sind sind-r" id="sindR">✓ Bene</div>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
-          <button class="backup-btn" style="flex:1" onclick="speakCard()">🔊 Ascolta</button>
-          <label style="font-size:13px"><input type="checkbox" id="autovoice" onchange="setAuto(this.checked)"> Leggi le domande</label>
+        <div style="display:flex;justify-content:center;margin:4px 0 14px">
+          <button class="playbtn" onclick="speakCard()" aria-label="Ascolta" title="Ascolta"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.500 4.640A1 1 0 0 0 8 5.5z"/></svg></button>
         </div>
         <div class="rrow" id="rrow">
           <button class="rbtn r0" onclick="rate(0)">✗ Non so<span class="rsub">Torna tra poco</span></button>
@@ -645,22 +646,25 @@ function renderCard() {
   document.getElementById('shint').style.opacity='1';
   document.getElementById('sindL').style.opacity='0';
   document.getElementById('sindR').style.opacity='0';
-  stopVoice(); document.getElementById('autovoice').checked=autoOn(); if(autoOn()) speak(c.q);
+  stopVoice();
 }
 
 // ── VOCE ──
 const synth=window.speechSynthesis;
-function stopVoice(){ synth?.cancel(); }
+function stopVoice(){ window.lastUtterance=null; synth?.cancel(); }
 function speak(text){
   if(!synth){ toast('Voce non disponibile su questo dispositivo'); return; }
   synth.cancel();
   const u=new SpeechSynthesisUtterance(text); u.lang='it-IT'; u.rate=0.95;
   const v=synth.getVoices().find(v=>v.lang.replace('_','-').startsWith('it')); if(v) u.voice=v;
-  synth.speak(u);
+  let started=false;
+  u.onstart=()=>{ started=true; };
+  u.onerror=e=>{ if(!['canceled','interrupted'].includes(e.error)) toast('Errore voce: '+e.error); };
+  window.lastUtterance=u; // evita che il browser la scarti prima di leggerla
+  synth.resume(); synth.speak(u);
+  setTimeout(()=>{ if(!started&&window.lastUtterance===u&&!synth.speaking) toast('La voce non parte (voci trovate: '+synth.getVoices().length+')'); },2500);
 }
 function speakCard(){ const c=queue[qi]; if(c) speak(flipped?c.a:c.q); }
-function autoOn(){ try{ return localStorage.getItem('fm3-test-voce')==='1'; }catch(e){ return false; } }
-function setAuto(on){ try{ localStorage.setItem('fm3-test-voce',on?'1':'0'); }catch(e){} if(on) speakCard(); else stopVoice(); }
 
 function flipCard() {
   if(flipped) return; flipped=true; stopVoice();
